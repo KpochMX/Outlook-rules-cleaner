@@ -135,7 +135,6 @@ El borrado de reglas no tiene deshacer, así que el script asume lo peor:
 | **Nunca la última copia** | Si marcas todas las copias de una regla, omite el grupo y avisa. Para eliminarla del todo hay que pasar `-DeleteWholeGroup` |
 | **Revalida antes de borrar** | Relee el nombre en ese índice justo antes; si no coincide, aborta esa regla |
 | **Orden descendente** | Borra de índice mayor a menor, para que al eliminar uno no se desplacen los objetivos siguientes |
-| **`.gitignore`** | Impide subir por accidente los archivos generados, que sí llevan tus datos |
 
 ### Cómo empareja las reglas
 
