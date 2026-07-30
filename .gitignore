@@ -1,0 +1,25 @@
+# ---------------------------------------------------------------
+# IMPORTANT: the generated files contain YOUR real data
+# (email addresses, folder names, senders).
+# They must never be committed.
+# ---------------------------------------------------------------
+
+# Output of 1-export.ps1
+current-rules.csv
+rules-editor.html
+
+# Plans downloaded from the editor
+cleanup-plan*.json
+plan-*.json
+
+# Outlook rule backups
+*.rwz
+
+# Output of the demo generator
+demo/demo-editor.html
+
+# Misc
+*.log
+*.tmp
+Thumbs.db
+desktop.ini

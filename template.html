@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outlook Rules Cleaner</title>
+<style>
+  :root{
+    --bg:#fbfbfa; --fg:#1a1a18; --muted:#6b6b66; --line:#e3e3df;
+    --card:#fff; --accent:#3b5bdb; --del:#c92a2a; --delbg:#fff5f5;
+    --dis:#b8860b; --disbg:#fffbf0; --keep:#2b8a3e;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#16161a; --fg:#e8e8e6; --muted:#9a9a94; --line:#2c2c32;
+           --card:#1e1e24; --accent:#748ffc; --del:#ff8787; --delbg:#2a1a1a;
+           --dis:#ffd43b; --disbg:#2a2515; --keep:#69db7c; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:14px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:10;background:var(--card);
+         border-bottom:1px solid var(--line);padding:14px 20px}
+  h1{margin:0 0 10px;font-size:17px;font-weight:650}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  input[type=search]{flex:1;min-width:200px;padding:7px 10px;border:1px solid var(--line);
+        border-radius:6px;background:var(--bg);color:var(--fg);font-size:14px}
+  button{padding:7px 13px;border:1px solid var(--line);border-radius:6px;
+         background:var(--bg);color:var(--fg);cursor:pointer;font-size:13px}
+  button:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  .stats{display:flex;gap:16px;margin-top:10px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+  .stats b{color:var(--fg)}
+  /* No overflow here: it would turn .wrap into a scroll container and the sticky
+     thead would stick to IT instead of the viewport. Since .wrap never scrolls
+     vertically, the offset would push the header down, on top of the rows. */
+  .wrap{padding:0 20px 60px}
+  table{border-collapse:collapse;width:100%;margin-top:14px;table-layout:fixed}
+  /* --hh is set by JS from the header's real height: hard-coding a value makes
+     the header cover the table head whenever the window width changes */
+  th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.4px;
+     color:var(--muted);padding:8px;border-bottom:1px solid var(--line);
+     position:sticky;top:var(--hh,126px);z-index:5;background:var(--bg)}
+  td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;
+     overflow-wrap:anywhere}
+  tr.del{background:var(--delbg)}
+  tr.dis{background:var(--disbg)}
+  .nom{font-weight:600}
+  .meta{color:var(--muted);font-size:12px;word-break:break-word}
+  .gid{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;
+       font-weight:700;color:#fff}
+  .acc{display:flex;gap:3px}
+  .acc label{cursor:pointer;padding:3px 8px;border:1px solid var(--line);
+             border-radius:5px;font-size:12px;user-select:none;white-space:nowrap}
+  .acc input{display:none}
+  .acc input:checked + span{font-weight:700}
+  label:has(input[value=keep]:checked){background:var(--keep);color:#fff;border-color:var(--keep)}
+  label:has(input[value=disable]:checked){background:var(--dis);color:#000;border-color:var(--dis)}
+  label:has(input[value=delete]:checked){background:var(--del);color:#fff;border-color:var(--del)}
+  .hide{display:none}
+  footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);
+         border-top:1px solid var(--line);padding:11px 20px;display:flex;
+         gap:14px;align-items:center;flex-wrap:wrap}
+  code{background:var(--line);padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Outlook Rules Cleaner</h1>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Filter by name, sender, folder…">
+    <button id="fdup">Duplicates only</button>
+    <button id="fall">Show all</button>
+    <button id="auto">Mark exact duplicates</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div class="stats">
+    <span>Total: <b id="sTot">0</b></span>
+    <span>Keep: <b id="sKeep" style="color:var(--keep)">0</b></span>
+    <span>Disable: <b id="sDis" style="color:var(--dis)">0</b></span>
+    <span>Delete: <b id="sDel" style="color:var(--del)">0</b></span>
+    <span>Duplicate groups: <b id="sGrp">0</b></span>
+  </div>
+</header>
+
+<div class="wrap">
+  <table>
+    <thead><tr>
+      <th style="width:182px">Action</th><th style="width:44px">#</th>
+      <th style="width:66px">Dup</th><th style="width:20%">Rule</th>
+      <th style="width:30%">Conditions</th><th style="width:30%">Moves to / does</th>
+    </tr></thead>
+    <tbody id="tb"></tbody>
+  </table>
+</div>
+
+<footer>
+  <button class="primary" id="save">Download cleanup plan (.json)</button>
+  <span class="meta">Drop it next to the scripts (or leave it in <code>Downloads</code>), then run <code>2-apply.ps1</code></span>
+</footer>
+
+<script>
+// The table head sticks right below the page header. Its height changes when the
+// button bar wraps onto two lines, so it is measured live.
+const hdr = document.querySelector("header");
+const setHH = () => document.documentElement.style
+  .setProperty("--hh", hdr.getBoundingClientRect().height + "px");
+setHH();
+new ResizeObserver(setHH).observe(hdr);
+addEventListener("resize", setHH);
+
+const RULES = __DATA__;
+const COLORS = ["#e8590c","#5f3dc4","#0b7285","#a61e4d","#2b8a3e","#862e9c",
+                "#c92a2a","#1864ab","#5c940d","#d6336c","#087f5b","#9c36b5"];
+
+// group by identical name + conditions + actions
+const groups = {};
+RULES.forEach(r => { const k = r.Name + "||" + r.Conditions + "||" + r.Actions;
+                     (groups[k] = groups[k] || []).push(r); });
+let gi = 0;
+Object.values(groups).forEach(g => {
+  if (g.length > 1) { const c = COLORS[gi++ % COLORS.length];
+    g.sort((a,b)=>a.Order-b.Order).forEach((r,i)=>{ r.grp = gi; r.col = c; r.first = i===0; }); }
+});
+const nGrp = gi;
+
+RULES.forEach(r => r.act = "keep");
+
+const tb = document.getElementById("tb");
+RULES.forEach(r => {
+  const tr = document.createElement("tr");
+  tr.dataset.id = r.Id;
+  tr.dataset.txt = (r.Name+" "+r.Conditions+" "+r.Actions).toLowerCase();
+  tr.dataset.dup = r.grp ? "1" : "0";
+  tr.innerHTML = `
+    <td><div class="acc">
+      ${["keep","disable","delete"].map(v=>`<label><input type="radio" name="a${r.Id}"
+        value="${v}" ${v==="keep"?"checked":""}><span>${
+        {keep:"Keep",disable:"Disable",delete:"Delete"}[v]}</span></label>`).join("")}
+    </div></td>
+    <td class="meta">${r.Order}</td>
+    <td>${r.grp?`<span class="gid" style="background:${r.col}">${r.grp}${r.first?"·1st":""}</span>`:""}</td>
+    <td class="nom">${esc(r.Name)}</td>
+    <td class="meta">${esc(r.Conditions)}</td>
+    <td class="meta">${esc(r.Actions)}</td>`;
+  tb.appendChild(tr);
+  tr.querySelectorAll("input").forEach(inp => inp.addEventListener("change", e => {
+    r.act = e.target.value;
+    paint(tr, r.act);
+    stats();
+  }));
+});
+
+function esc(s){ return (s||"").replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+// Paints the row WITHOUT touching 'hide': assigning tr.className wholesale would
+// wipe the filter and hidden rows would reappear when an action is marked.
+function paint(tr, v){
+  tr.classList.toggle("del", v === "delete");
+  tr.classList.toggle("dis", v === "disable");
+}
+
+function stats(){
+  document.getElementById("sTot").textContent = RULES.length;
+  document.getElementById("sKeep").textContent = RULES.filter(r=>r.act==="keep").length;
+  document.getElementById("sDis").textContent = RULES.filter(r=>r.act==="disable").length;
+  document.getElementById("sDel").textContent = RULES.filter(r=>r.act==="delete").length;
+  document.getElementById("sGrp").textContent = nGrp;
+}
+function setAct(r, v){
+  const tr = tb.querySelector(`tr[data-id="${r.Id}"]`);
+  r.act = v;
+  tr.querySelector(`input[value="${v}"]`).checked = true;
+  paint(tr, v);
+}
+
+document.getElementById("auto").onclick = () =>
+  { RULES.forEach(r => setAct(r, r.grp && !r.first ? "delete" : "keep")); stats(); };
+document.getElementById("reset").onclick = () =>
+  { RULES.forEach(r => setAct(r, "keep")); stats(); };
+document.getElementById("fdup").onclick = () =>
+  tb.querySelectorAll("tr").forEach(t => t.classList.toggle("hide", t.dataset.dup!=="1"));
+document.getElementById("fall").onclick = () =>
+  { tb.querySelectorAll("tr").forEach(t => t.classList.remove("hide")); document.getElementById("q").value=""; };
+document.getElementById("q").oninput = e => {
+  const q = e.target.value.toLowerCase();
+  tb.querySelectorAll("tr").forEach(t => t.classList.toggle("hide", q && !t.dataset.txt.includes(q)));
+};
+document.getElementById("save").onclick = () => {
+  const plan = RULES.filter(r=>r.act!=="keep")
+    .map(r=>({Id:r.Id, Order:r.Order, Name:r.Name, Store:r.Store,
+              Conditions:r.Conditions, Actions:r.Actions, Action:r.act}));
+  if(!plan.length){ alert("You have not marked any rule."); return; }
+  const blob = new Blob([JSON.stringify(plan,null,2)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "cleanup-plan.json"; a.click();
+};
+stats();
+</script>
+</body>
+</html>
