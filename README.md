@@ -135,7 +135,6 @@ Deleting rules has no undo, so the script assumes the worst:
 | **Never the last copy** | If you mark every copy of a rule, the group is skipped with a warning. Removing it entirely requires `-DeleteWholeGroup` |
 | **Revalidates before deleting** | Re-reads the name at that index immediately before removal; if it does not match, that rule is aborted |
 | **Descending order** | Deletes from highest index down, so removing one does not shift the remaining targets |
-| **`.gitignore`** | Stops you from accidentally committing the generated files, which do contain your data |
 
 ### How rules are matched
 
