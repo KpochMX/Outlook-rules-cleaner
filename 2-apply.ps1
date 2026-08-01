@@ -11,6 +11,9 @@
     Matching is done by FINGERPRINT (name + conditions + actions), NOT by index:
     indexes shift when rules are deleted and Outlook reorders them on sync.
     If you marked k copies of a rule that exists n times, k are deleted and n-k stay.
+
+    Renames run before deletions, because renaming leaves indexes untouched while
+    deleting shifts them. Renaming is reversible: rename it back.
 #>
 param(
     [string]$Plan,
@@ -75,7 +78,13 @@ if (-not $items.Count) { throw "The plan is empty." }
 
 $toDelete  = @($items | Where-Object Action -eq 'delete')
 $toDisable = @($items | Where-Object Action -eq 'disable')
-Write-Host "Plan: $($toDelete.Count) to delete, $($toDisable.Count) to disable." -ForegroundColor Cyan
+# Renaming is independent from the action: a rule can be renamed and still kept.
+# It is dropped for deletions, and a blank or unchanged name is not a rename.
+$toRename  = @($items | Where-Object {
+    $_.Action -ne 'delete' -and $_.NewName -and
+    "$($_.NewName)".Trim() -and "$($_.NewName)".Trim() -ne $_.Name
+})
+Write-Host "Plan: $($toDelete.Count) to delete, $($toDisable.Count) to disable, $($toRename.Count) to rename." -ForegroundColor Cyan
 Write-Host "Source: $Plan" -ForegroundColor DarkGray
 if (-not $Apply) {
     Write-Host "*** DRY RUN - nothing will be modified. Use -Apply to execute. ***`n" -ForegroundColor Yellow
@@ -109,12 +118,15 @@ foreach ($name in $storeNames) {
 Write-Host ""
 if (-not $ctx.Count) { throw "None of the plan's stores exist in this Outlook profile." }
 
-$okDel = 0; $okDis = 0; $plannedTotal = 0
+$okDel = 0; $okDis = 0; $okRen = 0; $plannedTotal = 0
 
 foreach ($name in $ctx.Keys) {
     $c     = $ctx[$name]
     $rules = $c.Collection
     $byFp  = $c.ByFp
+    # index -> new name, so the delete pass can revalidate against what a rule is
+    # called AFTER any rename, not what it was called when the snapshot was taken
+    $renamed = @{}
 
     # --- DISABLE ---
     $dis = @($toDisable | Where-Object { $_.Store -eq $name })
@@ -128,6 +140,29 @@ foreach ($name in $ctx.Keys) {
         foreach ($t in ($cand | Select-Object -First $k)) {
             Write-Host "  disable [idx $($t.Id)] $($t.Name)" -ForegroundColor DarkYellow
             if ($Apply) { $rules.Item($t.Id).Enabled = $false; $okDis++ }
+        }
+    }
+
+    # --- RENAME ---
+    # Done before deleting because renaming does not move indexes and deleting does.
+    $ren = @($toRename | Where-Object { $_.Store -eq $name })
+    foreach ($g in ($ren | Group-Object { Get-Fingerprint $_.Name $_.Conditions $_.Actions })) {
+        $wanted = @($g.Group)
+        $cand   = @($byFp[$g.Name])
+        if ($cand.Count -lt $wanted.Count) {
+            Write-Host "  ! Asked to rename $($wanted.Count) copies of '$($wanted[0].Name)' but only $($cand.Count) exist. Skipped." -ForegroundColor Yellow
+            continue
+        }
+        # identical copies, so pairing them in order is arbitrary but correct
+        for ($i = 0; $i -lt $wanted.Count; $i++) {
+            $t   = $cand[$i]
+            $new = "$($wanted[$i].NewName)".Trim()
+            Write-Host ("  RENAME [idx {0}] '{1}' -> '{2}'" -f $t.Id, $t.Name, $new) -ForegroundColor Blue
+            if ($Apply) {
+                $rules.Item($t.Id).Name = $new
+                $renamed[$t.Id] = $new
+                $okRen++
+            }
         }
     }
 
@@ -163,8 +198,9 @@ foreach ($name in $ctx.Keys) {
     foreach ($t in ($targets | Sort-Object Id -Descending)) {
         $actual = $null
         try { $actual = $rules.Item($t.Id).Name } catch {}
-        if ($actual -ne $t.Name) {
-            Write-Host "  ! ABORTED at idx $($t.Id): expected '$($t.Name)', found '$actual'" -ForegroundColor Red
+        $expected = if ($renamed.ContainsKey($t.Id)) { $renamed[$t.Id] } else { $t.Name }
+        if ($actual -ne $expected) {
+            Write-Host "  ! ABORTED at idx $($t.Id): expected '$expected', found '$actual'" -ForegroundColor Red
             continue
         }
         Write-Host "  DELETE [idx $($t.Id)] $($t.Name)" -ForegroundColor Red
@@ -177,7 +213,7 @@ foreach ($name in $ctx.Keys) {
 
 Write-Host ""
 if ($Apply) {
-    Write-Host "Saved. Deleted: $okDel | Disabled: $okDis" -ForegroundColor Green
+    Write-Host "Saved. Deleted: $okDel | Disabled: $okDis | Renamed: $okRen" -ForegroundColor Green
     Write-Host "Run 1-export.ps1 again to refresh the editor." -ForegroundColor Green
 } else {
     $before = ($ctx.Values | Measure-Object Total -Sum).Sum

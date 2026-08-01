@@ -54,13 +54,18 @@ Read-only. Produces `current-rules.csv` (for Excel) and `rules-editor.html`.
 ### 2. Review
 
 Open `rules-editor.html` by double-clicking it. For every rule you pick
-**Keep / Disable / Delete**.
+**Keep / Disable / Delete**, and you can **rename** it by typing over its name.
 
 - **Mark exact duplicates** — keeps the first copy of each identical group and
   marks the rest for deletion
 - **Duplicates only** — hides rules that have no twin
 - The **Dup** column colours each group; `·1st` marks the copy that survives
 - Search box filters by name, sender or folder
+- **Renaming**: the rule name is an editable box. Type a new one and the row is
+  tinted blue, with the old name struck through underneath. Renaming is
+  independent of the action, so a rule can be renamed *and* kept, or renamed
+  *and* disabled. Choosing **Delete** greys the box out — renaming something on
+  its way out is pointless. Blank names and unchanged names are ignored.
 
 Hit **Download cleanup plan**. Move the `.json` next to the scripts, or leave it
 in Downloads — step 3 looks in both, script folder first.
@@ -154,6 +159,25 @@ If the plan marks `k` copies of a fingerprint and Outlook holds `n`:
 Because duplicate copies are identical, *which* one gets deleted does not
 matter — only how many. That is what makes matching survive reordering.
 
+### Renaming
+
+Renames are applied **before** deletions, because renaming leaves indexes
+untouched while deleting shifts them. The dry run shows each one as
+`'old name' -> 'new name'`.
+
+Unlike deleting, renaming is trivially reversible: run the tool again and rename
+it back. It changes only the label — conditions, actions and execution order are
+untouched, so nothing about your filtering changes.
+
+Two details worth knowing:
+
+- Outlook allows **duplicate rule names**, so nothing stops you renaming two
+  rules to the same thing. The tool matches on the full fingerprint, not the
+  name alone, so it still works — but you lose the ability to tell them apart at
+  a glance.
+- Renaming changes the fingerprint. Any plan you generated before the rename is
+  stale afterwards; re-export before the next round (which you should do anyway).
+
 ### Removing a rule entirely
 
 Once the duplicates are gone every rule exists exactly once. Marking that single
@@ -195,9 +219,9 @@ only rule filtering a given address, and that mail then lands in your Inbox.
 
 ## Limitations
 
-- **It only deletes and disables.** It does not create or edit rules. If two
-  rules partially overlap and you want them merged, that has to be done by hand
-  in Outlook.
+- **It deletes, disables and renames.** It does not create rules or edit their
+  conditions and actions. If two rules partially overlap and you want them
+  merged, that has to be done by hand in Outlook.
 - **"Duplicate" means identical** in name, conditions and actions. Rules that
   are merely similar are not auto-marked — that is what the table is for.
 - It cannot detect obsolete rules on its own. Whether a rule points at someone
@@ -236,7 +260,7 @@ Things that were painful to track down, in case you touch the code:
 | File | What it is |
 |---|---|
 | `1-export.ps1` | Reads the rules, writes CSV + editor. Read-only. |
-| `2-apply.ps1` | Applies the plan. Dry run by default. |
+| `2-apply.ps1` | Applies the plan (delete / disable / rename). Dry run by default. |
 | `_common.ps1` | Shared logic (fingerprint, COM reading). Not run directly. |
 | `template.html` | Editor template. Do not delete. |
 | `demo/generate-demo.ps1` | Sample editor built from invented data. |

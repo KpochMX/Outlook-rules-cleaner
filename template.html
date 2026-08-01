@@ -9,11 +9,13 @@
     --bg:#fbfbfa; --fg:#1a1a18; --muted:#6b6b66; --line:#e3e3df;
     --card:#fff; --accent:#3b5bdb; --del:#c92a2a; --delbg:#fff5f5;
     --dis:#b8860b; --disbg:#fffbf0; --keep:#2b8a3e;
+    --ren:#1971c2; --renbg:#f1f7fd;
   }
   @media (prefers-color-scheme: dark){
     :root{ --bg:#16161a; --fg:#e8e8e6; --muted:#9a9a94; --line:#2c2c32;
            --card:#1e1e24; --accent:#748ffc; --del:#ff8787; --delbg:#2a1a1a;
-           --dis:#ffd43b; --disbg:#2a2515; --keep:#69db7c; }
+           --dis:#ffd43b; --disbg:#2a2515; --keep:#69db7c;
+           --ren:#4dabf7; --renbg:#15202b; }
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
@@ -44,7 +46,18 @@
      overflow-wrap:anywhere}
   tr.del{background:var(--delbg)}
   tr.dis{background:var(--disbg)}
+  tr.ren{background:var(--renbg)}
   .nom{font-weight:600}
+  /* The name is an always-editable input: renaming is independent from
+     Keep/Disable/Delete, so it does not fit as a fourth action button. */
+  .rn{width:100%;font:inherit;font-weight:600;color:var(--fg);background:transparent;
+      border:1px solid transparent;border-radius:5px;padding:3px 5px}
+  .rn:hover:not(:disabled){border-color:var(--line)}
+  .rn:focus{outline:none;border-color:var(--accent);background:var(--bg)}
+  .rn:disabled{opacity:.45;cursor:not-allowed}
+  .rn.changed{border-color:var(--ren);background:var(--bg)}
+  .was{display:block;font-size:11px;color:var(--muted);padding:2px 6px 0;
+       text-decoration:line-through;word-break:break-word}
   .meta{color:var(--muted);font-size:12px;word-break:break-word}
   .gid{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;
        font-weight:700;color:#fff}
@@ -78,6 +91,7 @@
     <span>Keep: <b id="sKeep" style="color:var(--keep)">0</b></span>
     <span>Disable: <b id="sDis" style="color:var(--dis)">0</b></span>
     <span>Delete: <b id="sDel" style="color:var(--del)">0</b></span>
+    <span>Rename: <b id="sRen" style="color:var(--ren)">0</b></span>
     <span>Duplicate groups: <b id="sGrp">0</b></span>
   </div>
 </header>
@@ -86,7 +100,7 @@
   <table>
     <thead><tr>
       <th style="width:182px">Action</th><th style="width:44px">#</th>
-      <th style="width:66px">Dup</th><th style="width:20%">Rule</th>
+      <th style="width:66px">Dup</th><th style="width:20%">Rule (click to rename)</th>
       <th style="width:30%">Conditions</th><th style="width:30%">Moves to / does</th>
     </tr></thead>
     <tbody id="tb"></tbody>
@@ -139,13 +153,27 @@ RULES.forEach(r => {
     </div></td>
     <td class="meta">${r.Order}</td>
     <td>${r.grp?`<span class="gid" style="background:${r.col}">${r.grp}${r.first?"·1st":""}</span>`:""}</td>
-    <td class="nom">${esc(r.Name)}</td>
+    <td><input class="rn" type="text" maxlength="255"
+          title="Edit to rename this rule"><span class="was"></span></td>
     <td class="meta">${esc(r.Conditions)}</td>
     <td class="meta">${esc(r.Actions)}</td>`;
   tb.appendChild(tr);
-  tr.querySelectorAll("input").forEach(inp => inp.addEventListener("change", e => {
+
+  // Set as a property, never through innerHTML: a rule name containing a quote
+  // would otherwise break out of the attribute.
+  const rn = tr.querySelector(".rn");
+  rn.value = r.Name;
+  r.newName = null;
+  rn.addEventListener("input", () => {
+    const v = rn.value.trim();
+    r.newName = (v && v !== r.Name) ? v : null;
+    paint(tr, r);
+    stats();
+  });
+
+  tr.querySelectorAll(".acc input").forEach(inp => inp.addEventListener("change", e => {
     r.act = e.target.value;
-    paint(tr, r.act);
+    paint(tr, r);
     stats();
   }));
 });
@@ -154,9 +182,16 @@ function esc(s){ return (s||"").replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">
 
 // Paints the row WITHOUT touching 'hide': assigning tr.className wholesale would
 // wipe the filter and hidden rows would reappear when an action is marked.
-function paint(tr, v){
-  tr.classList.toggle("del", v === "delete");
-  tr.classList.toggle("dis", v === "disable");
+function paint(tr, r){
+  const del = r.act === "delete";
+  tr.classList.toggle("del", del);
+  tr.classList.toggle("dis", r.act === "disable");
+  // a rule on its way out cannot also be renamed
+  tr.classList.toggle("ren", !!r.newName && !del);
+  const rn = tr.querySelector(".rn");
+  rn.disabled = del;
+  rn.classList.toggle("changed", !!r.newName && !del);
+  tr.querySelector(".was").textContent = (r.newName && !del) ? r.Name : "";
 }
 
 function stats(){
@@ -164,19 +199,29 @@ function stats(){
   document.getElementById("sKeep").textContent = RULES.filter(r=>r.act==="keep").length;
   document.getElementById("sDis").textContent = RULES.filter(r=>r.act==="disable").length;
   document.getElementById("sDel").textContent = RULES.filter(r=>r.act==="delete").length;
+  document.getElementById("sRen").textContent =
+    RULES.filter(r=>r.newName && r.act!=="delete").length;
   document.getElementById("sGrp").textContent = nGrp;
 }
 function setAct(r, v){
   const tr = tb.querySelector(`tr[data-id="${r.Id}"]`);
   r.act = v;
-  tr.querySelector(`input[value="${v}"]`).checked = true;
-  paint(tr, v);
+  tr.querySelector(`.acc input[value="${v}"]`).checked = true;
+  paint(tr, r);
+}
+
+// Undoes a rename, restoring the original name in the box.
+function resetName(r){
+  const tr = tb.querySelector(`tr[data-id="${r.Id}"]`);
+  r.newName = null;
+  tr.querySelector(".rn").value = r.Name;
+  paint(tr, r);
 }
 
 document.getElementById("auto").onclick = () =>
   { RULES.forEach(r => setAct(r, r.grp && !r.first ? "delete" : "keep")); stats(); };
 document.getElementById("reset").onclick = () =>
-  { RULES.forEach(r => setAct(r, "keep")); stats(); };
+  { RULES.forEach(r => { resetName(r); setAct(r, "keep"); }); stats(); };
 document.getElementById("fdup").onclick = () =>
   tb.querySelectorAll("tr").forEach(t => t.classList.toggle("hide", t.dataset.dup!=="1"));
 document.getElementById("fall").onclick = () =>
@@ -186,10 +231,16 @@ document.getElementById("q").oninput = e => {
   tb.querySelectorAll("tr").forEach(t => t.classList.toggle("hide", q && !t.dataset.txt.includes(q)));
 };
 document.getElementById("save").onclick = () => {
-  const plan = RULES.filter(r=>r.act!=="keep")
-    .map(r=>({Id:r.Id, Order:r.Order, Name:r.Name, Store:r.Store,
-              Conditions:r.Conditions, Actions:r.Actions, Action:r.act}));
-  if(!plan.length){ alert("You have not marked any rule."); return; }
+  // A rule enters the plan if its action is not "keep" OR it was renamed.
+  // NewName is dropped for deletions: renaming something on its way out is moot.
+  const plan = RULES.filter(r => r.act !== "keep" || (r.newName && r.act !== "delete"))
+    .map(r => {
+      const e = {Id:r.Id, Order:r.Order, Name:r.Name, Store:r.Store,
+                 Conditions:r.Conditions, Actions:r.Actions, Action:r.act};
+      if (r.newName && r.act !== "delete") e.NewName = r.newName;
+      return e;
+    });
+  if(!plan.length){ alert("You have not marked or renamed any rule."); return; }
   const blob = new Blob([JSON.stringify(plan,null,2)],{type:"application/json"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = "cleanup-plan.json"; a.click();

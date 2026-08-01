@@ -56,13 +56,19 @@ Solo lee. Genera `current-rules.csv` (para Excel) y `rules-editor.html`.
 ### 2. Revisar
 
 Abre `rules-editor.html` con doble clic. Por cada regla eliges
-**Keep** (dejar) / **Disable** (desactivar) / **Delete** (borrar).
+**Keep** (dejar) / **Disable** (desactivar) / **Delete** (borrar), y puedes
+**renombrarla** escribiendo encima de su nombre.
 
 - **Mark exact duplicates** — deja la primera copia de cada grupo idéntico y
   marca el resto para borrar
 - **Duplicates only** — oculta las reglas únicas
 - La columna **Dup** colorea los grupos; `·1st` señala la copia que sobrevive
 - Buscador por nombre, remitente o carpeta
+- **Renombrar**: el nombre de la regla es un campo editable. Escribe otro y la
+  fila se tiñe de azul, con el nombre anterior tachado debajo. Es independiente
+  de la acción, así que puedes renombrar *y* conservar, o renombrar *y*
+  desactivar. Si eliges **Delete** el campo se bloquea: renombrar algo que vas a
+  borrar no tiene sentido. Los nombres en blanco o sin cambios se ignoran.
 
 Pulsa **Download cleanup plan**. Mueve el `.json` junto a los scripts, o déjalo
 en Descargas — el paso 3 mira en ambos sitios, empezando por la del script.
@@ -154,6 +160,26 @@ Si el plan marca `k` copias de una huella y en Outlook existen `n`:
 Como las copias duplicadas son idénticas, da igual *cuál* se borre: solo importa
 cuántas. Por eso el emparejamiento sobrevive a que cambien de sitio.
 
+### Renombrar
+
+Los renombrados se aplican **antes** que los borrados, porque renombrar no mueve
+los índices y borrar sí. El simulacro muestra cada uno como
+`'nombre viejo' -> 'nombre nuevo'`.
+
+A diferencia de borrar, renombrar es trivialmente reversible: vuelves a ejecutar
+la herramienta y lo renombras de vuelta. Solo cambia la etiqueta — condiciones,
+acciones y orden de ejecución quedan intactos, así que tu filtrado no varía.
+
+Dos detalles a tener en cuenta:
+
+- Outlook **permite nombres repetidos**, así que nada te impide renombrar dos
+  reglas igual. La herramienta empareja por la huella completa, no solo por el
+  nombre, así que sigue funcionando — pero pierdes poder distinguirlas de un
+  vistazo.
+- Renombrar cambia la huella. Cualquier plan generado antes del renombrado queda
+  obsoleto; vuelve a exportar antes de la siguiente ronda (que es lo que debes
+  hacer de todos modos).
+
 ### Eliminar una regla por completo
 
 Una vez limpiados los duplicados, cada regla existe una sola vez. Marcar esa
@@ -197,8 +223,9 @@ Bandeja de entrada.
 
 ## Limitaciones
 
-- **Solo borra y desactiva.** No crea ni edita reglas. Si dos reglas se solapan
-  parcialmente y quieres fusionarlas, hay que hacerlo a mano en Outlook.
+- **Borra, desactiva y renombra.** No crea reglas ni edita sus condiciones y
+  acciones. Si dos reglas se solapan parcialmente y quieres fusionarlas, hay que
+  hacerlo a mano en Outlook.
 - **"Duplicado" significa idéntico** en nombre, condiciones y acciones. Reglas
   parecidas pero no iguales no se marcan solas: para eso está la tabla.
 - No detecta reglas obsoletas por sí solo. Que una regla apunte a alguien que ya
@@ -237,7 +264,7 @@ Cosas que costaron encontrar, por si tocas el código:
 | Archivo | Qué es |
 |---|---|
 | `1-export.ps1` | Lee las reglas y genera CSV + editor. Solo lectura. |
-| `2-apply.ps1` | Aplica el plan. Simulacro por defecto. |
+| `2-apply.ps1` | Aplica el plan (borrar / desactivar / renombrar). Simulacro por defecto. |
 | `_common.ps1` | Lógica compartida (huella, lectura COM). No se ejecuta suelto. |
 | `template.html` | Plantilla del editor. No borrar. |
 | `demo/generate-demo.ps1` | Editor de ejemplo con datos inventados. |
